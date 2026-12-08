@@ -225,7 +225,7 @@ async function route(){
     document.querySelector('#retry').onclick=route;
   }
 }
-window.addEventListener('hashchange',()=>{route();main.focus();window.scrollTo(0,0);});
+window.addEventListener('hashchange',()=>{route();main.focus({preventScroll:true});main.scrollTo(0,0);});
 paintIcons();
 route();
 pollJob();
@@ -290,7 +290,7 @@ function addReviewJumpButton(form){
     const actions=form.querySelector('.review-actions');
     actions.tabIndex=-1;
     actions.focus({preventScroll:true});
-    window.scrollTo({top:document.documentElement.scrollHeight,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    main.scrollTo({top:main.scrollHeight,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   };
   main.append(button);
 }
