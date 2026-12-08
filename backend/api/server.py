@@ -15,7 +15,7 @@ from backend.agents.question_agent import QuestionAgent
 from backend.db.migrations import migrate
 from backend.repositories.draft_repository import save_draft, load_draft, list_drafts, recover_interrupted_drafts
 from backend.repositories.library_repository import list_subjects, get_subject, get_questions
-from backend.repositories.review_repository import save_approved_curriculum, save_approved_questions, update_subject_icon, delete_topic
+from backend.repositories.review_repository import save_approved_curriculum, save_approved_questions, update_subject_icon, delete_subject
 from backend.validators.review import validate_review, validate_questions
 from backend.services.subject_icons import ICON_NAMES, suggest_icon, validate_icon
 
@@ -144,11 +144,8 @@ class Handler(SimpleHTTPRequestHandler):
         subject = get_subject(subject_id)
         if not subject:
             return self.send_json(404, {"error": "Subject not found."})
-        if action == "delete-topic":
-            topic_id = data.get("topic_id")
-            if type(topic_id) is not int or topic_id <= 0:
-                raise ValueError("Provide a valid topic identifier.")
-            delete_topic(subject_id, topic_id)
+        if action == "delete":
+            delete_subject(subject_id)
             return self.send_json(200, {"status": "deleted"})
         if action == "icon":
             update_subject_icon(subject_id, validate_icon(data.get("icon")))

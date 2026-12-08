@@ -43,8 +43,8 @@ async function api(path, options){
   }
   return data;
 }
-function paths(items){
-  return items.map(s => `<a class="path" href="#subject/${s.id}" style="--accent:var(--purple)"><span class="path-icon">${icon(s.icon ?? 'book')}</span><div class="path-body"><h3>${escapeHTML(s.name)}</h3><span class="stat-label">${s.topic_count} topics · ${s.subtopic_count} subtopics · ${s.question_count} questions</span></div></a>`).join('');
+function paths(items, allowDelete=false){
+  return items.map(s => `${allowDelete ? '<div class="subject-list-row">' : ''}<a class="path" href="#subject/${s.id}" style="--accent:var(--purple)"><span class="path-icon">${icon(s.icon ?? 'book')}</span><div class="path-body"><h3>${escapeHTML(s.name)}</h3><span class="stat-label">${s.topic_count} topics · ${s.subtopic_count} subtopics · ${s.question_count} questions</span></div></a>${allowDelete ? `<button type="button" class="secondary remove" data-delete-subject="${s.id}" aria-label="Delete ${escapeHTML(s.name)}">Delete subject</button></div>` : ''}`).join('');
 }
 function emptyLibrary(){ return '<div class="empty">Your library is empty. Add a subject to generate its curriculum and questions.</div>'; }
 function clearPendingJob(id){
@@ -113,11 +113,12 @@ function openSubjectForm(){
   dialog.showModal();
 }
 function library(subjects, jobs=[]){
-  main.innerHTML=`<div class="section-heading"><h1>Knowledge Library</h1><button class="primary" id="add-subject">+ Add subject</button></div><p class="intro">Everything you’re learning, in one place.</p><div class="draft-list">${jobs.map(job=>`<a class="path draft-card" href="#review/${job.id}"><span class="path-icon">${icon(job.icon)}</span><div class="path-body"><h3>${escapeHTML(job.subject)}</h3><span class="stat-label">${escapeHTML(job.message || job.status)}</span></div><span class="text-link">Open draft</span></a>`).join('')}</div><div class="library-toolbar"><label class="search-wrap"><span data-icon="search"></span><input type="search" placeholder="Search subjects…" aria-label="Search subjects"></label></div><div class="section-heading"><h2>Your subjects</h2><span id="subject-count" class="text-link">${subjects.length} subjects</span></div><div class="paths" id="library-results">${paths(subjects) || emptyLibrary()}</div>`;
+  main.innerHTML=`<div class="section-heading"><h1>Knowledge Library</h1><button class="primary" id="add-subject">+ Add subject</button></div><p class="intro">Everything you’re learning, in one place.</p><div class="draft-list">${jobs.map(job=>`<a class="path draft-card" href="#review/${job.id}"><span class="path-icon">${icon(job.icon)}</span><div class="path-body"><h3>${escapeHTML(job.subject)}</h3><span class="stat-label">${escapeHTML(job.message || job.status)}</span></div><span class="text-link">Open draft</span></a>`).join('')}</div><div class="library-toolbar"><label class="search-wrap"><span data-icon="search"></span><input type="search" placeholder="Search subjects…" aria-label="Search subjects"></label></div><div class="section-heading"><h2>Your subjects</h2><span id="subject-count" class="text-link">${subjects.length} subjects</span></div><div class="paths" id="library-results">${paths(subjects,true) || emptyLibrary()}</div>`;
   document.querySelector('#add-subject').onclick=openSubjectForm;
+  document.querySelector('#library-results').onclick=event=>{const button=event.target.closest('[data-delete-subject]');if(button)deleteSubjectDialog(subjects.find(subject=>subject.id===Number(button.dataset.deleteSubject)));};
   document.querySelector('input').oninput=event=>{
     const filtered=subjects.filter(s=>s.name.toLowerCase().includes(event.target.value.trim().toLowerCase()));
-    document.querySelector('#library-results').innerHTML=paths(filtered) || '<p class="empty">No matching subjects.</p>';
+    document.querySelector('#library-results').innerHTML=paths(filtered,true) || '<p class="empty">No matching subjects.</p>';
     document.querySelector('#subject-count').textContent=`${filtered.length} subjects`;
   };
 }
@@ -165,8 +166,7 @@ function curriculumEditor(jobId, job){
 }
 function subjectView(subject){
   const hasQuestions=subject.topics.some(topic=>topic.subtopics.some(sub=>sub.question_count>0));
-  main.innerHTML=`<a class="back-link" href="#library">Back to library</a><div class="subject-title"><button type="button" class="subject-icon-button" id="edit-icon" aria-label="${subject.icon ? 'Edit subject icon' : 'Add subject icon'}" title="${subject.icon ? 'Edit icon' : 'Add icon'}">${subject.icon ? icon(subject.icon) : '<span aria-hidden="true">+</span>'}</button><h1>${escapeHTML(subject.name)}</h1></div><p class="intro">Your curriculum</p><div class="paths">${subject.topics.map(topic=>`<section class="practice-card"><div class="section-heading"><h2>${escapeHTML(topic.name)}</h2><button type="button" class="secondary remove" data-delete-topic="${topic.id}">Delete topic</button></div><ul class="subtopics">${topic.subtopics.map(sub=>`<li><span>${escapeHTML(sub.name)}</span><span class="stat-label">${sub.question_count} questions</span></li>`).join('')}</ul></section>`).join('') || '<p class="empty">No curriculum has been saved for this subject yet.</p>'}</div><div class="practice-actions">${!hasQuestions && subject.topics.length ? '<button class="secondary" id="generate-subject-questions">Generate questions</button>' : ''}<a class="primary" href="#practice/${subject.id}">Practice this subject</a></div><p id="subject-error" role="alert"></p>`;
-  document.querySelectorAll('[data-delete-topic]').forEach(button=>button.onclick=()=>deleteTopicDialog(subject,Number(button.dataset.deleteTopic)));
+  main.innerHTML=`<a class="back-link" href="#library">Back to library</a><div class="subject-title"><button type="button" class="subject-icon-button" id="edit-icon" aria-label="${subject.icon ? 'Edit subject icon' : 'Add subject icon'}" title="${subject.icon ? 'Edit icon' : 'Add icon'}">${subject.icon ? icon(subject.icon) : '<span aria-hidden="true">+</span>'}</button><h1>${escapeHTML(subject.name)}</h1><a class="primary" href="#practice/${subject.id}">Practice this subject</a></div><p class="intro">Your curriculum</p><div class="paths">${subject.topics.map(topic=>`<section class="practice-card"><div class="section-heading"><h2>${escapeHTML(topic.name)}</h2></div><ul class="subtopics">${topic.subtopics.map(sub=>`<li><span>${escapeHTML(sub.name)}</span><span class="stat-label">${sub.question_count} questions</span></li>`).join('')}</ul></section>`).join('') || '<p class="empty">No curriculum has been saved for this subject yet.</p>'}</div><div class="practice-actions">${!hasQuestions && subject.topics.length ? '<button class="secondary" id="generate-subject-questions">Generate questions</button>' : ''}</div><p id="subject-error" role="alert"></p>`;
   document.querySelector('#edit-icon').onclick=()=>editIcon(subject.id,subject.icon);
   const generateButton=document.querySelector('#generate-subject-questions');
   if(generateButton)generateButton.onclick=async event=>{event.target.disabled=true;try{const {job_id}=await api(`/subjects/${subject.id}/generate-questions`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.hash=`#review/${job_id}`;}catch(error){document.querySelector('#subject-error').textContent=error.message;event.target.disabled=false;}};
@@ -279,22 +279,6 @@ function questionEditor(jobId,job){
 }
 
 
-function deleteTopicDialog(subject, topicId){
-  const topic=subject.topics.find(item=>item.id===topicId);
-  const dialog=document.createElement('dialog');dialog.className='subject-dialog';
-  const count=topic.subtopics.reduce((sum,sub)=>sum+sub.question_count,0);
-  dialog.innerHTML=`<h2>Delete topic?</h2><p class="lesson-text">Delete “${escapeHTML(topic.name)}”, its ${topic.subtopics.length} subtopics, and ${count} questions? This cannot be undone.</p><p class="error-message" id="delete-error" role="alert"></p><div class="dialog-actions"><button class="secondary" id="cancel-delete">Cancel</button><button class="primary" id="confirm-delete">Delete topic</button></div>`;
-  document.body.append(dialog);dialog.onclose=()=>dialog.remove();
-  dialog.querySelector('#cancel-delete').onclick=()=>dialog.close();
-  dialog.querySelector('#confirm-delete').onclick=async()=>{
-    const button=dialog.querySelector('#confirm-delete');button.disabled=true;
-    try{await api(`/subjects/${subject.id}/delete-topic`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic_id:topicId})});dialog.close();await route();}
-    catch(error){dialog.querySelector('#delete-error').textContent=error.message;button.disabled=false;}
-  };
-  dialog.showModal();dialog.querySelector('#cancel-delete').focus();
-}
-
-
 function addReviewJumpButton(form){
   const button=document.createElement('button');
   button.type='button';
@@ -309,3 +293,39 @@ function addReviewJumpButton(form){
   };
   main.append(button);
 }
+
+
+function deleteSubjectDialog(subject){
+  const dialog=document.createElement('dialog');dialog.className='subject-dialog';
+  dialog.innerHTML=`<h2>Delete subject?</h2><p class="lesson-text">Delete “${escapeHTML(subject.name)}”, its ${subject.topic_count} topics, ${subject.subtopic_count} subtopics, ${subject.question_count} questions, and related drafts? This cannot be undone.</p><p class="error-message" id="delete-subject-error" role="alert"></p><div class="dialog-actions"><button class="secondary" id="cancel-subject-delete">Cancel</button><button class="primary" id="confirm-subject-delete">Delete subject</button></div>`;
+  document.body.append(dialog);dialog.onclose=()=>dialog.remove();
+  dialog.querySelector('#cancel-subject-delete').onclick=()=>dialog.close();
+  dialog.querySelector('#confirm-subject-delete').onclick=async()=>{
+    const button=dialog.querySelector('#confirm-subject-delete');button.disabled=true;
+    try{await api(`/subjects/${subject.id}/delete`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});dialog.close();await route();}
+    catch(error){dialog.querySelector('#delete-subject-error').textContent=error.message;button.disabled=false;}
+  };
+  dialog.showModal();dialog.querySelector('#cancel-subject-delete').focus();
+}
+
+
+function initializeSidebarToggle(){
+  const button=document.querySelector('#sidebar-toggle');
+  const sidebar=document.querySelector('#workspace-sidebar');
+  const workspace=document.querySelector('.workspace');
+  function setCollapsed(collapsed){
+    sidebar.hidden=collapsed;
+    workspace.classList.toggle('sidebar-collapsed',collapsed);
+    button.setAttribute('aria-expanded',String(!collapsed));
+    button.setAttribute('aria-label',collapsed?'Show sidebar':'Hide sidebar');
+    button.title=collapsed?'Show sidebar':'Hide sidebar';
+  }
+  try{setCollapsed(localStorage.getItem('sidebarCollapsed')==='true');}
+  catch{setCollapsed(false);}
+  button.onclick=()=>{
+    const collapsed=!sidebar.hidden;
+    setCollapsed(collapsed);
+    try{localStorage.setItem('sidebarCollapsed',String(collapsed));}catch{/* Navigation remains usable when storage is unavailable. */}
+  };
+}
+initializeSidebarToggle();
