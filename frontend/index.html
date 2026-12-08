@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d101b">
+  <meta name="description" content="Recall Quest — Master what you know. Your personal knowledge library and practice space.">
+  <title>Recall Quest — Master what you know</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#overview" aria-label="Recall Quest home">
+        <span class="brand-icon" data-icon="brain"></span>
+        <span><span class="brand-name">Recall Quest</span><span class="tagline">Master what you know</span></span>
+      </a>
+      <div class="account"><span class="tagline">Your learning workspace</span></div>
+    </header>
+    <div class="workspace">
+      <aside class="sidebar">
+        <p class="nav-label">YOUR WORKSPACE</p>
+        <nav aria-label="Main navigation">
+          <a href="#overview" data-page="overview"><span data-icon="grid"></span>Overview</a>
+          <a href="#library" data-page="library"><span data-icon="book"></span>Knowledge Library</a>
+          <a href="#practice" data-page="practice"><span data-icon="swords"></span>Practice</a>
+          <button disabled><span data-icon="chart"></span><span>Analytics<small>Coming soon</small></span><span class="lock" data-icon="lock"></span></button>
+          <button disabled><span data-icon="mistakes"></span><span>Mistakes<small>Coming soon</small></span><span class="lock" data-icon="lock"></span></button>
+        </nav>
+        <div class="sidebar-note"><span data-icon="sparkles"></span><p>A little practice.<br>A lasting understanding.</p></div>
+      </aside>
+      <main id="main" tabindex="-1"></main>
+    </div>
+  </div>
+</body>
+</html>
