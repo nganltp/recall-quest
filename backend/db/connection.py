@@ -8,5 +8,5 @@ from dotenv import load_dotenv
 
 def get_connection() -> psycopg.Connection:
     """Open a connection using PG* environment variables; caller must close it."""
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
     return psycopg.connect(connect_timeout=5)

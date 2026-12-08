@@ -1,7 +1,7 @@
 """Persist a curriculum and its hierarchy in one transaction."""
 
 from backend.agents.curriculum_agent import Curriculum
-from backend.database import get_connection
+from backend.db.connection import get_connection
 from psycopg.types.json import Jsonb
 
 

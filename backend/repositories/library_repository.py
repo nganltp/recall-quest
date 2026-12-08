@@ -1,13 +1,14 @@
 """Read library content from PostgreSQL."""
 
 from psycopg.rows import dict_row
-from backend.database import get_connection
+from backend.db.connection import get_connection
+from backend.services.subject_icons import suggest_icon
 
 
 def list_subjects():
     with get_connection() as connection, connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute("""
-            SELECT s.id, s.name, s.description,
+            SELECT s.id, s.name, s.description, s.icon,
                    count(DISTINCT t.id) AS topic_count,
                    count(DISTINCT st.id) AS subtopic_count,
                    count(DISTINCT q.id) AS question_count
@@ -17,16 +18,17 @@ def list_subjects():
             LEFT JOIN questions q ON q.subtopic_id = st.id AND q.is_active
             GROUP BY s.id ORDER BY s.created_at DESC, s.id DESC
         """)
-        return cursor.fetchall()
+        return [dict(row, icon=row["icon"] or suggest_icon(row["name"])) for row in cursor.fetchall()]
 
 
 def get_subject(subject_id):
     with get_connection() as connection, connection.cursor(row_factory=dict_row) as cursor:
-        cursor.execute("SELECT id, name, description FROM subjects WHERE id = %s", (subject_id,))
+        cursor.execute("SELECT id, name, description, icon FROM subjects WHERE id = %s", (subject_id,))
         subject = cursor.fetchone()
         if subject is None:
             return None
         cursor.execute("SELECT id, name FROM topics WHERE subject_id = %s ORDER BY position, id", (subject_id,))
+        subject["icon"] = subject["icon"] or suggest_icon(subject["name"])
         subject["topics"] = cursor.fetchall()
         for topic in subject["topics"]:
             cursor.execute("""

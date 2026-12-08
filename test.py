@@ -1,6 +1,6 @@
 import psycopg
 
-from backend.database import get_connection
+from backend.db.connection import get_connection
 
 
 def test_connection():
