@@ -55,3 +55,34 @@ def update_subject_icon(subject_id, icon):
         row = connection.execute("UPDATE subjects SET icon=%s WHERE id=%s RETURNING id", (icon, subject_id)).fetchone()
         if not row:
             raise ValueError("Subject not found.")
+
+
+def delete_topic(subject_id, topic_id):
+    """Delete a saved topic atomically, protecting practice history and active work."""
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT id FROM topics WHERE id=%s AND subject_id=%s FOR UPDATE",
+            (topic_id, subject_id),
+        ).fetchone()
+        if not row:
+            raise ValueError("Topic not found in this subject.")
+        drafts = connection.execute(
+            "SELECT id, payload FROM content_drafts WHERE payload->>'subject_id'=%s FOR UPDATE",
+            (str(subject_id),),
+        ).fetchall()
+        if any(job['status'] in ('queued', 'running', 'questions_review') for _, job in drafts):
+            raise ValueError("Finish or discard the question draft before deleting a topic. Wait for any active generation to finish.")
+        history = connection.execute("""
+            SELECT 1 FROM answer_attempts a JOIN questions q ON q.id=a.question_id
+            JOIN subtopics st ON st.id=q.subtopic_id WHERE st.topic_id=%s LIMIT 1
+        """, (topic_id,)).fetchone()
+        if history:
+            raise ValueError("This topic has practice history and cannot be permanently deleted.")
+        connection.execute("DELETE FROM questions WHERE subtopic_id IN (SELECT id FROM subtopics WHERE topic_id=%s)", (topic_id,))
+        connection.execute("DELETE FROM subtopics WHERE topic_id=%s", (topic_id,))
+        connection.execute("DELETE FROM topics WHERE id=%s AND subject_id=%s", (topic_id, subject_id))
+        # Future generation must read the updated curriculum rather than an old snapshot.
+        for job_id, job in drafts:
+            if job['status'] == 'curriculum_saved':
+                job.update(status='discarded', message='Curriculum changed. Start question generation from the saved subject.')
+                connection.execute("UPDATE content_drafts SET payload=%s, updated_at=now() WHERE id=%s", (Jsonb(job), job_id))

@@ -15,7 +15,7 @@ from backend.agents.question_agent import QuestionAgent
 from backend.db.migrations import migrate
 from backend.repositories.draft_repository import save_draft, load_draft, list_drafts, recover_interrupted_drafts
 from backend.repositories.library_repository import list_subjects, get_subject, get_questions
-from backend.repositories.review_repository import save_approved_curriculum, save_approved_questions, update_subject_icon
+from backend.repositories.review_repository import save_approved_curriculum, save_approved_questions, update_subject_icon, delete_topic
 from backend.validators.review import validate_review, validate_questions
 from backend.services.subject_icons import ICON_NAMES, suggest_icon, validate_icon
 
@@ -144,11 +144,19 @@ class Handler(SimpleHTTPRequestHandler):
         subject = get_subject(subject_id)
         if not subject:
             return self.send_json(404, {"error": "Subject not found."})
+        if action == "delete-topic":
+            topic_id = data.get("topic_id")
+            if type(topic_id) is not int or topic_id <= 0:
+                raise ValueError("Provide a valid topic identifier.")
+            delete_topic(subject_id, topic_id)
+            return self.send_json(200, {"status": "deleted"})
         if action == "icon":
             update_subject_icon(subject_id, validate_icon(data.get("icon")))
             return self.send_json(200, {"status": "saved"})
         if action != "generate-questions":
             return self.send_json(404, {"error": "Endpoint not found."})
+        if any(sub["question_count"] > 0 for topic in subject["topics"] for sub in topic["subtopics"]):
+            return self.send_json(409, {"error": "This subject already has saved questions."})
         existing = next((j for j in list_drafts() if j.get("subject_id") == subject_id), None)
         if existing:
             return self.send_json(200, {"job_id": existing["id"]})
@@ -182,6 +190,10 @@ class Handler(SimpleHTTPRequestHandler):
         elif action == "discard":
             job.update(status="discarded", message="Draft discarded. Previously saved content is unchanged.")
         elif action in ("generate-curriculum", "generate-questions"):
+            if action == "generate-questions":
+                subject = get_subject(job["subject_id"])
+                if subject is None or any(sub["question_count"] > 0 for topic in subject["topics"] for sub in topic["subtopics"]):
+                    return self.send_json(409, {"error": "Subject is missing or already has saved questions."})
             start_generation(job_id, job, "curriculum" if action == "generate-curriculum" else "questions")
             return self.send_json(202, {"job_id": job_id})
         elif action in ("draft", "approve"):

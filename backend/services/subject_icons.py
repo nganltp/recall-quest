@@ -24,6 +24,9 @@ def suggest_icon(subject):
 
 
 def validate_icon(value):
+    # An empty string represents an explicitly removed icon; NULL remains legacy auto-selection.
+    if value == "":
+        return value
     if value not in ICON_NAMES:
         raise ValueError("Select an available subject icon.")
     return value

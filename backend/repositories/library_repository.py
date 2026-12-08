@@ -18,7 +18,7 @@ def list_subjects():
             LEFT JOIN questions q ON q.subtopic_id = st.id AND q.is_active
             GROUP BY s.id ORDER BY s.created_at DESC, s.id DESC
         """)
-        return [dict(row, icon=row["icon"] or suggest_icon(row["name"])) for row in cursor.fetchall()]
+        return [dict(row, icon=row["icon"] if row["icon"] is not None else suggest_icon(row["name"])) for row in cursor.fetchall()]
 
 
 def get_subject(subject_id):
@@ -28,7 +28,7 @@ def get_subject(subject_id):
         if subject is None:
             return None
         cursor.execute("SELECT id, name FROM topics WHERE subject_id = %s ORDER BY position, id", (subject_id,))
-        subject["icon"] = subject["icon"] or suggest_icon(subject["name"])
+        subject["icon"] = subject["icon"] if subject["icon"] is not None else suggest_icon(subject["name"])
         subject["topics"] = cursor.fetchall()
         for topic in subject["topics"]:
             cursor.execute("""

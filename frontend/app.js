@@ -24,7 +24,7 @@ const icons = {
   search: '<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>'
 };
 const main = document.querySelector('main');
-const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.book}</svg>`;
+const icon = name => name === '' ? '' : `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.book}</svg>`;
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 let routeVersion = 0;
 let pendingJob = sessionStorage.getItem('generationJob');
@@ -46,7 +46,7 @@ async function api(path, options){
   return data;
 }
 function paths(items){
-  return items.map(s => `<a class="path" href="#subject/${s.id}" style="--accent:var(--purple)"><span class="path-icon">${icon(s.icon || 'book')}</span><div class="path-body"><h3>${escapeHTML(s.name)}</h3><span class="stat-label">${s.topic_count} topics · ${s.subtopic_count} subtopics · ${s.question_count} questions</span></div></a>`).join('');
+  return items.map(s => `<a class="path" href="#subject/${s.id}" style="--accent:var(--purple)"><span class="path-icon">${icon(s.icon ?? 'book')}</span><div class="path-body"><h3>${escapeHTML(s.name)}</h3><span class="stat-label">${s.topic_count} topics · ${s.subtopic_count} subtopics · ${s.question_count} questions</span></div></a>`).join('');
 }
 function emptyLibrary(){ return '<div class="empty">Your library is empty. Add a subject to generate its curriculum and questions.</div>'; }
 function showGeneration(){
@@ -91,11 +91,17 @@ function watchJob(id){pendingJob=id;sessionStorage.setItem('generationJob',id);p
 function iconPicker(selected){return `<div class="icon-picker" role="group" aria-label="Subject icon">${availableIcons.map(name=>`<button type="button" class="icon-option" data-icon-choice="${name}" aria-label="${name}" title="${name}" aria-pressed="${name===selected}">${icon(name)}</button>`).join('')}</div>`;}
 async function editIcon(subjectId, selected){
   const dialog=document.createElement('dialog');dialog.className='subject-dialog';
-  dialog.innerHTML=`<h2>Choose subject icon</h2>${iconPicker(selected)}<p role="alert" id="icon-error"></p><div class="dialog-actions"><button class="secondary" id="close-icon">Cancel</button><button class="primary" id="save-icon">Save icon</button></div>`;
+  dialog.innerHTML=`<h2>Choose subject icon</h2>${iconPicker(selected)}<p role="alert" id="icon-error"></p><div class="dialog-actions"><button class="secondary remove" id="remove-icon">Remove icon</button><button class="secondary" id="close-icon">Cancel</button><button class="primary" id="save-icon">Save icon</button></div>`;
   document.body.append(dialog);dialog.onclose=()=>dialog.remove();
   dialog.querySelector('#close-icon').onclick=()=>dialog.close();
   dialog.querySelectorAll('[data-icon-choice]').forEach(button=>button.onclick=()=>{selected=button.dataset.iconChoice;dialog.querySelectorAll('[data-icon-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));});
-  dialog.querySelector('#save-icon').onclick=async()=>{try{await api(`/subjects/${subjectId}/icon`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({icon:selected})});dialog.close();route();}catch(error){dialog.querySelector('#icon-error').textContent=error.message;}};
+  async function save(value){
+    const buttons=[...dialog.querySelectorAll('button')];buttons.forEach(button=>button.disabled=true);
+    try{await api(`/subjects/${subjectId}/icon`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({icon:value})});dialog.close();await route();}
+    catch(error){dialog.querySelector('#icon-error').textContent=error.message;buttons.forEach(button=>button.disabled=false);}
+  }
+  dialog.querySelector('#save-icon').onclick=()=>save(selected);
+  dialog.querySelector('#remove-icon').onclick=()=>save('');
   dialog.showModal();
 }
 function openSubjectForm(){
@@ -173,14 +179,18 @@ function curriculumEditor(jobId, job){
     }
     document.querySelector('#save-draft').onclick=()=>submit('draft');
     document.querySelector('#discard-draft').onclick=()=>submit('discard');
+    addReviewJumpButton(document.querySelector('#curriculum-form'));
     document.querySelector('#curriculum-form').onsubmit=event=>{event.preventDefault();submit('approve');};
   }
   render();
 }
 function subjectView(subject){
-  main.innerHTML=`<a class="back-link" href="#library">Back to library</a><div class="subject-title"><span class="path-icon">${icon(subject.icon)}</span><h1>${escapeHTML(subject.name)}</h1><button class="secondary" id="edit-icon">Change icon</button></div><p class="intro">Your curriculum</p><div class="paths">${subject.topics.map(topic=>`<section class="practice-card"><h2>${escapeHTML(topic.name)}</h2><ul class="subtopics">${topic.subtopics.map(sub=>`<li><span>${escapeHTML(sub.name)}</span><span class="stat-label">${sub.question_count} questions</span></li>`).join('')}</ul></section>`).join('') || '<p class="empty">No curriculum has been saved for this subject yet.</p>'}</div><div class="practice-actions"><button class="secondary" id="generate-subject-questions">Generate questions</button><a class="primary" href="#practice/${subject.id}">Practice this subject</a></div><p id="subject-error" role="alert"></p>`;
+  const hasQuestions=subject.topics.some(topic=>topic.subtopics.some(sub=>sub.question_count>0));
+  main.innerHTML=`<a class="back-link" href="#library">Back to library</a><div class="subject-title"><button type="button" class="subject-icon-button" id="edit-icon" aria-label="${subject.icon ? 'Edit subject icon' : 'Add subject icon'}" title="${subject.icon ? 'Edit icon' : 'Add icon'}">${subject.icon ? icon(subject.icon) : '<span aria-hidden="true">+</span>'}</button><h1>${escapeHTML(subject.name)}</h1></div><p class="intro">Your curriculum</p><div class="paths">${subject.topics.map(topic=>`<section class="practice-card"><div class="section-heading"><h2>${escapeHTML(topic.name)}</h2><button type="button" class="secondary remove" data-delete-topic="${topic.id}">Delete topic</button></div><ul class="subtopics">${topic.subtopics.map(sub=>`<li><span>${escapeHTML(sub.name)}</span><span class="stat-label">${sub.question_count} questions</span></li>`).join('')}</ul></section>`).join('') || '<p class="empty">No curriculum has been saved for this subject yet.</p>'}</div><div class="practice-actions">${!hasQuestions && subject.topics.length ? '<button class="secondary" id="generate-subject-questions">Generate questions</button>' : ''}<a class="primary" href="#practice/${subject.id}">Practice this subject</a></div><p id="subject-error" role="alert"></p>`;
+  document.querySelectorAll('[data-delete-topic]').forEach(button=>button.onclick=()=>deleteTopicDialog(subject,Number(button.dataset.deleteTopic)));
   document.querySelector('#edit-icon').onclick=()=>editIcon(subject.id,subject.icon);
-  document.querySelector('#generate-subject-questions').onclick=async event=>{event.target.disabled=true;try{const {job_id}=await api(`/subjects/${subject.id}/generate-questions`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.hash=`#review/${job_id}`;}catch(error){document.querySelector('#subject-error').textContent=error.message;event.target.disabled=false;}};
+  const generateButton=document.querySelector('#generate-subject-questions');
+  if(generateButton)generateButton.onclick=async event=>{event.target.disabled=true;try{const {job_id}=await api(`/subjects/${subject.id}/generate-questions`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.hash=`#review/${job_id}`;}catch(error){document.querySelector('#subject-error').textContent=error.message;event.target.disabled=false;}};
 }
 function practice(questions){
   let index=0,score=0;
@@ -281,9 +291,42 @@ function questionEditor(jobId,job){
       }catch(error){document.querySelector('#question-feedback').textContent=error.message;}
       finally{buttons.forEach(b=>b.disabled=false);}
     }
+    addReviewJumpButton(document.querySelector('#questions-form'));
     document.querySelector('#questions-form').onsubmit=e=>{e.preventDefault();submit('save-questions');};
     document.querySelector('#save-question-draft').onclick=()=>submit('question-draft');
     document.querySelector('#discard-questions').onclick=()=>submit('discard');
   }
   render();
+}
+
+
+function deleteTopicDialog(subject, topicId){
+  const topic=subject.topics.find(item=>item.id===topicId);
+  const dialog=document.createElement('dialog');dialog.className='subject-dialog';
+  const count=topic.subtopics.reduce((sum,sub)=>sum+sub.question_count,0);
+  dialog.innerHTML=`<h2>Delete topic?</h2><p class="lesson-text">Delete “${escapeHTML(topic.name)}”, its ${topic.subtopics.length} subtopics, and ${count} questions? This cannot be undone.</p><p class="error-message" id="delete-error" role="alert"></p><div class="dialog-actions"><button class="secondary" id="cancel-delete">Cancel</button><button class="primary" id="confirm-delete">Delete topic</button></div>`;
+  document.body.append(dialog);dialog.onclose=()=>dialog.remove();
+  dialog.querySelector('#cancel-delete').onclick=()=>dialog.close();
+  dialog.querySelector('#confirm-delete').onclick=async()=>{
+    const button=dialog.querySelector('#confirm-delete');button.disabled=true;
+    try{await api(`/subjects/${subject.id}/delete-topic`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic_id:topicId})});dialog.close();await route();}
+    catch(error){dialog.querySelector('#delete-error').textContent=error.message;button.disabled=false;}
+  };
+  dialog.showModal();dialog.querySelector('#cancel-delete').focus();
+}
+
+
+function addReviewJumpButton(form){
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='review-jump-button';
+  button.textContent='Jump to bottom';
+  button.setAttribute('aria-label','Jump to review actions at the bottom of the page');
+  button.onclick=()=>{
+    const actions=form.querySelector('.review-actions');
+    actions.tabIndex=-1;
+    actions.focus({preventScroll:true});
+    window.scrollTo({top:document.documentElement.scrollHeight,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  };
+  main.append(button);
 }
