@@ -1,4 +1,5 @@
 const icons = {
+  trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>',
   code: '<path d="m8 5-6 7 6 7M16 5l6 7-6 7M14 3l-4 18"/>',
   calculator: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 11h1M15 11h1M8 15h1M15 15h1M8 19h1M15 19h1"/>',
   flask: '<path d="M9 3h6M10 3v7L4 20a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1l-6-10V3M7 16h10"/>',
@@ -44,7 +45,7 @@ async function api(path, options){
   return data;
 }
 function paths(items, allowDelete=false){
-  return items.map(s => `${allowDelete ? '<div class="subject-list-row">' : ''}<a class="path" href="#subject/${s.id}" style="--accent:var(--purple)"><span class="path-icon">${icon(s.icon ?? 'book')}</span><div class="path-body"><h3>${escapeHTML(s.name)}</h3><span class="stat-label">${s.topic_count} topics · ${s.subtopic_count} subtopics · ${s.question_count} questions</span></div></a>${allowDelete ? `<button type="button" class="secondary remove" data-delete-subject="${s.id}" aria-label="Delete ${escapeHTML(s.name)}">Delete subject</button></div>` : ''}`).join('');
+  return items.map(s => `${allowDelete ? '<div class="subject-list-row">' : ''}<a class="path" href="#subject/${s.id}" style="--accent:var(--purple)"><span class="path-icon">${icon(s.icon ?? 'book')}</span><div class="path-body"><h3>${escapeHTML(s.name)}</h3><span class="stat-label">${s.topic_count} topics · ${s.subtopic_count} subtopics · ${s.question_count} questions</span></div></a>${allowDelete ? `<button type="button" class="delete-subject-icon" data-delete-subject="${s.id}" aria-label="Delete ${escapeHTML(s.name)}" title="Delete subject">${icon('trash')}</button></div>` : ''}`).join('');
 }
 function emptyLibrary(){ return '<div class="empty">Your library is empty. Add a subject to generate its curriculum and questions.</div>'; }
 function clearPendingJob(id){
