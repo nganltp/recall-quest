@@ -29,8 +29,6 @@ const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&
 let routeVersion = 0;
 let pendingJob = sessionStorage.getItem('generationJob');
 let polling = false;
-let generationMessage = '';
-let reviewReady = false;
 let availableIcons = ['book','brain','code','network','eye','message','calculator','flask','globe','music','chart','leaf','palette','briefcase'];
 function paintIcons(){ document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = icon(el.dataset.icon)); }
 async function api(path, options){
@@ -49,20 +47,11 @@ function paths(items){
   return items.map(s => `<a class="path" href="#subject/${s.id}" style="--accent:var(--purple)"><span class="path-icon">${icon(s.icon ?? 'book')}</span><div class="path-body"><h3>${escapeHTML(s.name)}</h3><span class="stat-label">${s.topic_count} topics · ${s.subtopic_count} subtopics · ${s.question_count} questions</span></div></a>`).join('');
 }
 function emptyLibrary(){ return '<div class="empty">Your library is empty. Add a subject to generate its curriculum and questions.</div>'; }
-function showGeneration(){
-  const target = document.querySelector('#generation-status');
-  if (target) {
-    target.textContent = generationMessage;
-    if (reviewReady && pendingJob) {
-      const link = document.createElement('a');
-      link.href = `#review/${pendingJob}`;
-      link.className = 'review-link';
-      link.textContent = 'Review curriculum';
-      target.append(' ', link);
-    }
+function clearPendingJob(id){
+  if(pendingJob === id){
+    pendingJob=null;
+    sessionStorage.removeItem('generationJob');
   }
-  const button = document.querySelector('#add-subject');
-  if (button) button.disabled = false;
 }
 async function pollJob(){
   if(polling || !pendingJob) return;
@@ -71,20 +60,20 @@ async function pollJob(){
     while(pendingJob){
       const watchedId = pendingJob;
       const job = await api(`/jobs/${watchedId}`);
-      generationMessage = job.message;
-      showGeneration();
+      if(pendingJob !== watchedId) continue;
       const status = document.querySelector('#job-progress');
       if(status && location.hash === `#review/${watchedId}`) status.textContent=job.message;
       if(!['queued','running'].includes(job.status)){
-        reviewReady = !['completed','discarded'].includes(job.status);
-        pendingJob = null;
-        sessionStorage.removeItem('generationJob');
+        clearPendingJob(watchedId);
         if(location.hash === `#review/${watchedId}` || location.hash === '#library') await route();
         break;
       }
       await new Promise(resolve=>setTimeout(resolve,1500));
     }
-  }catch(error){generationMessage=error.message;showGeneration();}
+  }catch(error){
+    const status=document.querySelector('#job-progress');
+    if(status) status.textContent=error.message;
+  }
   finally{polling=false;}
 }
 function watchJob(id){pendingJob=id;sessionStorage.setItem('generationJob',id);pollJob();}
@@ -124,14 +113,13 @@ function openSubjectForm(){
   dialog.showModal();
 }
 function library(subjects, jobs=[]){
-  main.innerHTML=`<div class="section-heading"><h1>Knowledge Library</h1><button class="primary" id="add-subject">+ Add subject</button></div><p class="intro">Everything you’re learning, in one place.</p><p id="generation-status" role="status"></p><div class="draft-list">${jobs.map(job=>`<a class="path draft-card" href="#review/${job.id}"><span class="path-icon">${icon(job.icon)}</span><div class="path-body"><h3>${escapeHTML(job.subject)}</h3><span class="stat-label">${escapeHTML(job.message || job.status)}</span></div><span class="text-link">Open draft</span></a>`).join('')}</div><div class="library-toolbar"><label class="search-wrap"><span data-icon="search"></span><input type="search" placeholder="Search subjects…" aria-label="Search subjects"></label></div><div class="section-heading"><h2>Your subjects</h2><span id="subject-count" class="text-link">${subjects.length} subjects</span></div><div class="paths" id="library-results">${paths(subjects) || emptyLibrary()}</div>`;
+  main.innerHTML=`<div class="section-heading"><h1>Knowledge Library</h1><button class="primary" id="add-subject">+ Add subject</button></div><p class="intro">Everything you’re learning, in one place.</p><div class="draft-list">${jobs.map(job=>`<a class="path draft-card" href="#review/${job.id}"><span class="path-icon">${icon(job.icon)}</span><div class="path-body"><h3>${escapeHTML(job.subject)}</h3><span class="stat-label">${escapeHTML(job.message || job.status)}</span></div><span class="text-link">Open draft</span></a>`).join('')}</div><div class="library-toolbar"><label class="search-wrap"><span data-icon="search"></span><input type="search" placeholder="Search subjects…" aria-label="Search subjects"></label></div><div class="section-heading"><h2>Your subjects</h2><span id="subject-count" class="text-link">${subjects.length} subjects</span></div><div class="paths" id="library-results">${paths(subjects) || emptyLibrary()}</div>`;
   document.querySelector('#add-subject').onclick=openSubjectForm;
   document.querySelector('input').oninput=event=>{
     const filtered=subjects.filter(s=>s.name.toLowerCase().includes(event.target.value.trim().toLowerCase()));
     document.querySelector('#library-results').innerHTML=paths(filtered) || '<p class="empty">No matching subjects.</p>';
     document.querySelector('#subject-count').textContent=`${filtered.length} subjects`;
   };
-  showGeneration();
 }
 function overview(subjects){
   const topics=subjects.reduce((total,s)=>total+s.topic_count,0);
@@ -162,16 +150,7 @@ function curriculumEditor(jobId, job){
           document.querySelector('#review-feedback').textContent='Draft saved. You can continue editing before approval.';
         }else{
           sessionStorage.removeItem(storageKey);
-          reviewReady=false;
-          if(action==='discard'){
-            pendingJob=null;
-            sessionStorage.removeItem('generationJob');
-            generationMessage='Curriculum draft discarded.';
-          }else{
-            pendingJob=null;
-            sessionStorage.removeItem('generationJob');
-            generationMessage='Curriculum saved. Generate questions when you are ready.';
-          }
+          clearPendingJob(jobId);
           if(action==='discard') location.hash='#library'; else await route();
         }
       }catch(error){document.querySelector('#review-feedback').textContent=error.message;}
@@ -265,7 +244,7 @@ function jobView(id, job){
   const start=document.querySelector('#start-stage');
   if(start)start.onclick=async()=>{start.disabled=true;try{await post(setup?'generate-curriculum':'generate-questions');await route();}catch(error){document.querySelector('#stage-error').textContent=error.message;start.disabled=false;}};
   const discard=document.querySelector('#discard-job');
-  if(discard)discard.onclick=async()=>{try{await post('discard');location.hash='#library';}catch(error){document.querySelector('#stage-error').textContent=error.message;}};
+  if(discard)discard.onclick=async()=>{try{await post('discard');clearPendingJob(id);location.hash='#library';}catch(error){document.querySelector('#stage-error').textContent=error.message;}};
   if(running)watchJob(id);
 }
 
@@ -287,7 +266,7 @@ function questionEditor(jobId,job){
       const buttons=[...form.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
       try{await api(`/jobs/${jobId}/${action}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({questions:groups})});
         if(action==='question-draft')document.querySelector('#question-feedback').textContent='Question draft saved.';
-        else{sessionStorage.removeItem(key);location.hash=`#subject/${job.subject_id}`;}
+        else{sessionStorage.removeItem(key);clearPendingJob(jobId);location.hash=`#subject/${job.subject_id}`;}
       }catch(error){document.querySelector('#question-feedback').textContent=error.message;}
       finally{buttons.forEach(b=>b.disabled=false);}
     }
