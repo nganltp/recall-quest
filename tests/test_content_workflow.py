@@ -14,18 +14,18 @@ class ContentWorkflowTests(unittest.TestCase):
         agent.run.return_value = curriculum
 
         saver = Mock(return_value=42)
-        result = build_content_workflow(agent, saver).invoke({"subject": " Python "})
+        result = build_content_workflow(agent, saver, question_agent=Mock()).invoke({"subject": " Python "})
 
         agent.run.assert_called_once_with("Python")
         self.assertEqual(result["curriculum"], curriculum)
-        saver.assert_called_once_with(curriculum)
+        saver.assert_called_once_with(curriculum, result["questions"])
         self.assertEqual(result["subject_id"], 42)
 
     def test_database_failure_propagates(self):
         agent = Mock()
         saver = Mock(side_effect=RuntimeError("Database unavailable"))
         with self.assertRaisesRegex(RuntimeError, "Database unavailable"):
-            build_content_workflow(agent, saver).invoke({"subject": "Python"})
+            build_content_workflow(agent, saver, question_agent=Mock()).invoke({"subject": "Python"})
 
     def test_empty_subject_does_not_call_agent(self):
         agent = Mock()

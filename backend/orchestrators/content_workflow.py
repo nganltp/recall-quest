@@ -1,7 +1,6 @@
 """LangGraph orchestration for content generation.
 
-Research, Theory, Question, and Reviewer nodes can be added when their agents
-are implemented.
+Generate a curriculum and questions, then persist the entire subject atomically.
 """
 
 import sys
@@ -14,6 +13,7 @@ from langgraph.graph.state import CompiledStateGraph
 from openai import APIConnectionError, APIStatusError
 
 from backend.agents.curriculum_agent import Curriculum, CurriculumAgent
+from backend.agents.question_agent import QuestionAgent, SubtopicQuestions
 from backend.repositories.curriculum_repository import save_curriculum
 
 
@@ -21,6 +21,7 @@ class ContentState(TypedDict):
     subject: str
     curriculum: NotRequired[Curriculum]
     subject_id: NotRequired[int]
+    questions: NotRequired[list[SubtopicQuestions]]
 
 
 class CurriculumRunner(Protocol):
@@ -29,7 +30,9 @@ class CurriculumRunner(Protocol):
 
 def build_content_workflow(
     curriculum_agent: CurriculumRunner | None = None,
-    curriculum_saver: Callable[[Curriculum], int] = save_curriculum,
+    curriculum_saver: Callable[..., int] = save_curriculum,
+    question_agent=None,
+    progress=None,
 ) -> CompiledStateGraph:
     """Compile the graph; create the API client only when its node runs."""
     def generate_curriculum(state: ContentState) -> dict[str, Curriculum]:
@@ -37,16 +40,28 @@ def build_content_workflow(
         if not subject:
             raise ValueError("Subject must not be empty.")
         agent = curriculum_agent if curriculum_agent is not None else CurriculumAgent()
-        return {"curriculum": agent.run(subject)}
+        if progress:
+            progress("Generating curriculum")
+        curriculum = agent.run(subject)
+        curriculum.subject = subject
+        return {"curriculum": curriculum}
+
+    def generate_questions(state):
+        agent = question_agent if question_agent is not None else QuestionAgent()
+        return {"questions": agent.run(state["curriculum"], progress=progress)}
 
     def persist_curriculum(state: ContentState) -> dict[str, int]:
-        return {"subject_id": curriculum_saver(state["curriculum"])}
+        if progress:
+            progress("Saving subject, curriculum, and questions")
+        return {"subject_id": curriculum_saver(state["curriculum"], state["questions"])}
 
     builder = StateGraph(ContentState)
     builder.add_node("curriculum", generate_curriculum)
     builder.add_node("save_curriculum", persist_curriculum)
+    builder.add_node("questions", generate_questions)
     builder.add_edge(START, "curriculum")
-    builder.add_edge("curriculum", "save_curriculum")
+    builder.add_edge("curriculum", "questions")
+    builder.add_edge("questions", "save_curriculum")
     builder.add_edge("save_curriculum", END)
     return builder.compile()
 
