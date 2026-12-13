@@ -13,13 +13,16 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    env:
+      DOCKER_DB_PASSWORD: ci_test_password
+
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
 
       - name: Check project files
         run: ls -la
-      
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -29,10 +32,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      
+
       - name: Run backend tests
         run: python -m unittest discover -s tests -v
-      
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -40,16 +43,22 @@ jobs:
 
       - name: Run frontend tests
         run: node --test tests/frontend/*.cjs
-      
+
       - name: Build Docker image
         run: docker build -t recall-quest:ci .
-      
+
       - name: Start application and database
-        env:
-          DOCKER_DB_PASSWORD: ci_test_password
         run: |
           docker tag recall-quest:ci recall-quest-app:latest
           docker compose up -d --no-build --wait
 
       - name: Test API connection
         run: curl -f http://localhost:5173/api/subjects
+
+      - name: Show Docker logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Clean up containers
+        if: always()
+        run: docker compose down -v
