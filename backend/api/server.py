@@ -11,6 +11,7 @@ from urllib.parse import urlparse, parse_qs
 from uuid import uuid4
 
 import psycopg
+from pydantic import ValidationError
 from backend.agents.curriculum_agent import Curriculum, CurriculumAgent
 from backend.agents.question_agent import QuestionAgent
 from backend.db.migrations import migrate
@@ -43,8 +44,12 @@ def generate(job_id, stage):
         save_draft(job_id, job)
     except Exception as error:
         logging.error("Generation failed (%s).", type(error).__name__)
+        message = "Generation failed. Check your OpenAI configuration and connection, then retry."
+        if isinstance(error, ValidationError):
+            message = ("Generated questions failed validation. Your curriculum is saved. Try generating questions again."
+                       if stage == "questions" else "Generated curriculum failed validation. Try generating it again.")
         job.update(status="setup" if stage == "curriculum" else "curriculum_saved",
-                   message="Generation failed. Check your OpenAI configuration and connection, then retry.")
+                   message=message)
         try:
             save_draft(job_id, job)
         except psycopg.Error:
