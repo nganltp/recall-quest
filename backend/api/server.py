@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -212,7 +213,8 @@ def main():
     """Initialize the database and serve the local application."""
     migrate()
     recover_interrupted_drafts()
-    server = ThreadingHTTPServer(("127.0.0.1", 5173), Handler)
+    host = os.getenv("APP_HOST", "127.0.0.1")
+    server = ThreadingHTTPServer((host, 5173), Handler)
     print("Recall Quest: http://127.0.0.1:5173", flush=True)
     try:
         server.serve_forever()
