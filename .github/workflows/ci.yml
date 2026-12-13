@@ -43,3 +43,13 @@ jobs:
       
       - name: Build Docker image
         run: docker build -t recall-quest:ci .
+      
+      - name: Start application and database
+        env:
+          DOCKER_DB_PASSWORD: ci_test_password
+        run: |
+          docker tag recall-quest:ci recall-quest-app:latest
+          docker compose up -d --no-build --wait
+
+      - name: Test API connection
+        run: curl -f http://localhost:5173/api/subjects
