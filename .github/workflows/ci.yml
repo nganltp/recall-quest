@@ -40,3 +40,6 @@ jobs:
 
       - name: Run frontend tests
         run: node --test tests/frontend/*.cjs
+      
+      - name: Build Docker image
+        run: docker build -t recall-quest:ci .
