@@ -62,11 +62,13 @@ jobs:
       - name: Clean up containers
         if: always()
         run: docker compose down -v
+
   deploy:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/ci/cd'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
+    concurrency: recall-quest-ec2
     permissions:
       id-token: write
       contents: read
@@ -88,7 +90,9 @@ jobs:
               commands: [
                 "set -e",
                 "cd /home/ubuntu/recall-quest",
-                "sudo -u ubuntu git fetch origin ci/cd",
+                "sudo -u ubuntu git fetch origin main",
+                ("test \"$(sudo -u ubuntu git rev-parse origin/main)\" = " + $sha),
+                "sudo -u ubuntu git switch main",
                 ("sudo -u ubuntu git merge --ff-only " + $sha),
                 ("test \"$(sudo -u ubuntu git rev-parse HEAD)\" = " + $sha),
                 "docker compose up -d --build --wait",
