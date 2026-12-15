@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -10,6 +11,7 @@ from urllib.parse import urlparse, parse_qs
 from uuid import uuid4
 
 import psycopg
+from pydantic import ValidationError
 from backend.agents.curriculum_agent import Curriculum, CurriculumAgent
 from backend.agents.question_agent import QuestionAgent
 from backend.db.migrations import migrate
@@ -42,8 +44,12 @@ def generate(job_id, stage):
         save_draft(job_id, job)
     except Exception as error:
         logging.error("Generation failed (%s).", type(error).__name__)
+        message = "Generation failed. Check your OpenAI configuration and connection, then retry."
+        if isinstance(error, ValidationError):
+            message = ("Generated questions failed validation. Your curriculum is saved. Try generating questions again."
+                       if stage == "questions" else "Generated curriculum failed validation. Try generating it again.")
         job.update(status="setup" if stage == "curriculum" else "curriculum_saved",
-                   message="Generation failed. Check your OpenAI configuration and connection, then retry.")
+                   message=message)
         try:
             save_draft(job_id, job)
         except psycopg.Error:
@@ -212,7 +218,8 @@ def main():
     """Initialize the database and serve the local application."""
     migrate()
     recover_interrupted_drafts()
-    server = ThreadingHTTPServer(("127.0.0.1", 5173), Handler)
+    host = os.getenv("APP_HOST", "127.0.0.1")
+    server = ThreadingHTTPServer((host, 5173), Handler)
     print("Recall Quest: http://127.0.0.1:5173", flush=True)
     try:
         server.serve_forever()

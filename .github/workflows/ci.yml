@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - ci/cd
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    env:
+      DOCKER_DB_PASSWORD: ci_test_password
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Check project files
+        run: ls -la
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run backend tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run frontend tests
+        run: node --test tests/frontend/*.cjs
+
+      - name: Build Docker image
+        run: docker build -t recall-quest:ci .
+
+      - name: Start application and database
+        run: |
+          docker tag recall-quest:ci recall-quest-app:latest
+          docker compose up -d --no-build --wait
+
+      - name: Test API connection
+        run: curl -f http://localhost:5173/api/subjects
+
+      - name: Show Docker logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Clean up containers
+        if: always()
+        run: docker compose down -v
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    concurrency: recall-quest-ec2
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::113585320895:role/RecallQuest-GitHub-Deploy-Role
+          aws-region: ap-southeast-1
+      - name: Verify AWS connection
+        run: aws sts get-caller-identity
+      - name: Deploy to EC2
+        run: |
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "i-0757c12bc67d62e95" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "$(jq -n --arg sha "$GITHUB_SHA" '{
+              commands: [
+                "set -e",
+                "cd /home/ubuntu/recall-quest",
+                "sudo -u ubuntu git fetch origin main",
+                ("test \"$(sudo -u ubuntu git rev-parse origin/main)\" = " + $sha),
+                "sudo -u ubuntu git switch main",
+                ("sudo -u ubuntu git merge --ff-only " + $sha),
+                ("test \"$(sudo -u ubuntu git rev-parse HEAD)\" = " + $sha),
+                "docker compose up -d --build --wait",
+                "docker compose ps",
+                "curl -fsS http://127.0.0.1:5173/api/subjects > /dev/null"
+              ],
+              executionTimeout: ["900"]
+            }')" \
+            --query "Command.CommandId" \
+            --output text)
+
+          for i in {1..180}; do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "i-0757c12bc67d62e95" \
+              --query "Status" --output text || true)
+
+            echo "Deployment status: $STATUS"
+
+            case "$STATUS" in
+              Success) exit 0 ;;
+              Failed|Cancelled|TimedOut)
+                aws ssm get-command-invocation \
+                  --command-id "$COMMAND_ID" \
+                  --instance-id "i-0757c12bc67d62e95" \
+                  --query "StandardErrorContent" --output text
+                exit 1 ;;
+            esac
+
+            sleep 5
+          done
+
+          exit 1
