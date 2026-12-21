@@ -1,10 +1,12 @@
 """Apply additive schema changes required by the review workflow."""
 
+from pathlib import Path
 from backend.db.connection import get_connection
 
 
 def migrate():
     with get_connection() as connection:
+        connection.execute(Path(__file__).with_name("auth.sql").read_text())
         connection.execute("ALTER TABLE subjects ADD COLUMN IF NOT EXISTS icon text")
         connection.execute("""
             CREATE TABLE IF NOT EXISTS content_drafts (

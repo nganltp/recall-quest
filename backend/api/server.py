@@ -11,6 +11,7 @@ from urllib.parse import urlparse, parse_qs
 from uuid import uuid4
 
 import psycopg
+from backend.api import auth
 from pydantic import ValidationError
 from backend.agents.curriculum_agent import Curriculum, CurriculumAgent
 from backend.agents.question_agent import QuestionAgent
@@ -72,15 +73,41 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for challenge, attr in ((True, "login_cookie"), (False, "session_cookie")):
+            if not hasattr(self, attr):
+                continue
+            token, age = getattr(self, attr)
+            secure = "; Secure" if auth.origin().startswith("https://") else ""
+            self.send_header("Set-Cookie", f"{auth.cookie_name(challenge)}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{secure}")
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
+        if path == "/healthz":
+            try:
+                with auth.get_connection() as db:
+                    db.execute("SELECT 1 FROM web_sessions LIMIT 1")
+                return self.send_json(200, {"ok": True})
+            except psycopg.Error:
+                return self.send_json(503, {"ok": False})
         if not path.startswith("/api/"):
             return super().do_GET()
         try:
+            user = auth.current(auth.session_key(self.headers))
+            if path == "/api/session":
+                return self.send_json(200, {"user": user} if user else auth.challenge(self))
+            if not user:
+                return self.send_json(401, {"error": "Sign in to continue."})
+            if path == "/api/progress":
+                return self.send_json(200, auth.progress(user["id"]))
+            if user["role"] != "admin" and not (
+                path in ("/api/subjects", "/api/questions") or path.startswith("/api/subjects/")
+            ):
+                return self.send_json(403, {"error": "Admin required."})
+            if path == "/api/users":
+                return self.send_json(200, {"users": auth.users()})
             if path == "/api/subjects":
                 return self.send_json(200, {"subjects": list_subjects()})
             if path.startswith("/api/subjects/"):
@@ -105,7 +132,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         origin = self.headers.get("Origin")
-        if origin and origin != f"http://{self.headers.get('Host')}":
+        if origin != auth.origin():
             return self.send_json(403, {"error": "Cross-origin requests are not allowed."})
         if self.headers.get_content_type() != "application/json":
             return self.send_json(415, {"error": "Expected application/json."})
@@ -116,6 +143,24 @@ class Handler(SimpleHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError("Expected a JSON object.")
+            key = auth.session_key(self.headers, challenge=self.path == "/api/login")
+            if self.path == "/api/login":
+                return self.send_json(200, auth.login(self, key, data))
+            if self.path == "/api/logout":
+                with auth.get_connection() as db:
+                    db.execute("DELETE FROM web_sessions WHERE digest=%s", (key,))
+                self.session_cookie = ("", 0)
+                return self.send_json(200, {"ok": True})
+            user = auth.current(key)
+            if not user:
+                return self.send_json(401, {"error": "Sign in to continue."})
+            if self.path == "/api/answers":
+                return self.send_json(200, auth.answer(user["id"], data))
+            if user["role"] != "admin":
+                return self.send_json(403, {"error": "Admin required."})
+            if self.path == "/api/users":
+                auth.manage(user["id"], data)
+                return self.send_json(200, {"ok": True})
             with LOCK:
                 if self.path == "/api/subjects":
                     return self.create_subject(data)
@@ -125,10 +170,14 @@ class Handler(SimpleHTTPRequestHandler):
                 if len(parts) == 5 and parts[2] == "subjects":
                     return self.subject_action(int(parts[3]), parts[4], data)
                 return self.send_json(404, {"error": "Endpoint not found."})
+        except PermissionError as error:
+            self.send_json(403, {"error": str(error)})
         except (ValueError, UnicodeDecodeError) as error:
             self.send_json(400, {"error": str(error) or "Invalid request."})
         except psycopg.errors.UniqueViolation:
-            self.send_json(409, {"error": "This subject already exists. Open it from your library."})
+            message = ("Account conflict. Contact the administrator." if self.path == "/api/login"
+                       else "This subject already exists. Open it from your library.")
+            self.send_json(409, {"error": message})
         except psycopg.Error:
             self.send_json(503, {"error": "Database operation failed. Your approved library content has not been changed. Retry when the database is available."})
 
@@ -220,7 +269,7 @@ def main():
     recover_interrupted_drafts()
     host = os.getenv("APP_HOST", "127.0.0.1")
     server = ThreadingHTTPServer((host, 5173), Handler)
-    print("Recall Quest: http://127.0.0.1:5173", flush=True)
+    print(f"Recall Quest: {auth.origin()}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

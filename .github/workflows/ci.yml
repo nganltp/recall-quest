@@ -13,6 +13,17 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    services:
+      auth_test:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
     env:
       DOCKER_DB_PASSWORD: ci_test_password
 
@@ -34,6 +45,13 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run backend tests
+        env:
+          RQ_EMPTY_TEST_DB: "yes"
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.auth_test.ports[5432] }}
+          PGUSER: postgres
+          PGDATABASE: postgres
+          PGPASSWORD: ci_test_password
         run: python -m unittest discover -s tests -v
 
       - name: Set up Node.js
@@ -53,7 +71,7 @@ jobs:
           docker compose up -d --no-build --wait
 
       - name: Test API connection
-        run: curl -f http://localhost:5173/api/subjects
+        run: curl -f http://localhost:5173/healthz
 
       - name: Show Docker logs on failure
         if: failure()
@@ -97,7 +115,7 @@ jobs:
                 ("test \"$(sudo -u ubuntu git rev-parse HEAD)\" = " + $sha),
                 "docker compose up -d --build --wait",
                 "docker compose ps",
-                "curl -fsS http://127.0.0.1:5173/api/subjects > /dev/null"
+                "curl -fsS http://127.0.0.1:5173/healthz > /dev/null"
               ],
               executionTimeout: ["900"]
             }')" \

@@ -6,6 +6,9 @@ services:
       - "127.0.0.1:5173:5173"
     environment:
       APP_HOST: 0.0.0.0
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:5173}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_ADMIN_EMAIL: ${GOOGLE_ADMIN_EMAIL:-}
       PGHOST: db
       PGPORT: "5432"
       PGDATABASE: recall
@@ -17,7 +20,7 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5173/api/subjects', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5173/healthz', timeout=3)"]
       interval: 5s
       timeout: 4s
       retries: 12

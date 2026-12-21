@@ -27,6 +27,7 @@ const icons = {
 const main = document.querySelector('main');
 const icon = name => name === '' ? '' : `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.book}</svg>`;
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+let account, isAdmin=false;
 let routeVersion = 0;
 let pendingJob = sessionStorage.getItem('generationJob');
 let polling = false;
@@ -38,6 +39,7 @@ async function api(path, options){
   if (!type.includes('application/json')) throw new Error('Start the application with python -m backend to connect to the database.');
   const data = await response.json();
   if (!response.ok) {
+    if(response.status===401 && account)location.reload();
     const error = new Error(data.error || 'The request failed. Please retry.');
     error.status = response.status;
     throw error;
@@ -47,7 +49,7 @@ async function api(path, options){
 function paths(items, allowDelete=false){
   return items.map(s => `${allowDelete ? '<div class="subject-list-row">' : ''}<a class="path" href="#subject/${s.id}" style="--accent:var(--purple)"><span class="path-icon">${icon(s.icon ?? 'book')}</span><div class="path-body"><h3>${escapeHTML(s.name)}</h3><span class="stat-label">${s.topic_count} topics · ${s.subtopic_count} subtopics · ${s.question_count} questions</span></div></a>${allowDelete ? `<button type="button" class="delete-subject-icon" data-delete-subject="${s.id}" aria-label="Delete ${escapeHTML(s.name)}" title="Delete subject">${icon('trash')}</button></div>` : ''}`).join('');
 }
-function emptyLibrary(){ return '<div class="empty">Your library is empty. Add a subject to generate its curriculum and questions.</div>'; }
+function emptyLibrary(){if(!isAdmin)return '<div class="empty">No subjects available yet.</div>'; return '<div class="empty">Your library is empty. Add a subject to generate its curriculum and questions.</div>'; }
 function clearPendingJob(id){
   if(pendingJob === id){
     pendingJob=null;
@@ -114,19 +116,20 @@ function openSubjectForm(){
   dialog.showModal();
 }
 function library(subjects, jobs=[]){
-  main.innerHTML=`<div class="section-heading"><h1>Knowledge Library</h1><button class="primary" id="add-subject">+ Add subject</button></div><p class="intro">Everything you’re learning, in one place.</p><div class="draft-list">${jobs.map(job=>`<a class="path draft-card" href="#review/${job.id}"><span class="path-icon">${icon(job.icon)}</span><div class="path-body"><h3>${escapeHTML(job.subject)}</h3><span class="stat-label">${escapeHTML(job.message || job.status)}</span></div><span class="text-link">Open draft</span></a>`).join('')}</div><div class="library-toolbar"><label class="search-wrap"><span data-icon="search"></span><input type="search" placeholder="Search subjects…" aria-label="Search subjects"></label></div><div class="section-heading"><h2>Your subjects</h2><span id="subject-count" class="text-link">${subjects.length} subjects</span></div><div class="paths" id="library-results">${paths(subjects,true) || emptyLibrary()}</div>`;
-  document.querySelector('#add-subject').onclick=openSubjectForm;
+  main.innerHTML=`<div class="section-heading"><h1>Knowledge Library</h1><button class="primary" id="add-subject">+ Add subject</button></div><p class="intro">Everything you’re learning, in one place.</p><div class="draft-list">${jobs.map(job=>`<a class="path draft-card" href="#review/${job.id}"><span class="path-icon">${icon(job.icon)}</span><div class="path-body"><h3>${escapeHTML(job.subject)}</h3><span class="stat-label">${escapeHTML(job.message || job.status)}</span></div><span class="text-link">Open draft</span></a>`).join('')}</div><div class="library-toolbar"><label class="search-wrap"><span data-icon="search"></span><input type="search" placeholder="Search subjects…" aria-label="Search subjects"></label></div><div class="section-heading"><h2>Your subjects</h2><span id="subject-count" class="text-link">${subjects.length} subjects</span></div><div class="paths" id="library-results">${paths(subjects,isAdmin) || emptyLibrary()}</div>`;
+  if(!isAdmin)document.querySelector('#add-subject').remove();
+  else document.querySelector('#add-subject').onclick=openSubjectForm;
   document.querySelector('#library-results').onclick=event=>{const button=event.target.closest('[data-delete-subject]');if(button)deleteSubjectDialog(subjects.find(subject=>subject.id===Number(button.dataset.deleteSubject)));};
   document.querySelector('input').oninput=event=>{
     const filtered=subjects.filter(s=>s.name.toLowerCase().includes(event.target.value.trim().toLowerCase()));
-    document.querySelector('#library-results').innerHTML=paths(filtered,true) || '<p class="empty">No matching subjects.</p>';
+    document.querySelector('#library-results').innerHTML=paths(filtered,isAdmin) || '<p class="empty">No matching subjects.</p>';
     document.querySelector('#subject-count').textContent=`${filtered.length} subjects`;
   };
 }
-function overview(subjects){
+function overview(subjects, progress){
   const topics=subjects.reduce((total,s)=>total+s.topic_count,0);
   const questions=subjects.reduce((total,s)=>total+s.question_count,0);
-  main.innerHTML=`<h1>Welcome back!</h1><p class="intro">Ready to level up your knowledge?</p><section class="continue-card"><p class="eyebrow">${icon('sparkles')} Master what you know</p><h2>Your next quest starts here.</h2><p class="topic">Build your library, then put your knowledge into practice.</p><div class="card-footer"><a class="primary" href="#library">Explore knowledge library</a></div></section><section class="stats">${[[subjects.length,'Subjects','book'],[topics,'Topics','network'],[questions,'Questions','check']].map(([value,label,symbol])=>`<div class="stat" style="--accent:var(--purple)"><span data-icon="${symbol}"></span><div class="stat-value">${value}</div><div class="stat-label">${label}</div></div>`).join('')}</section><div class="section-heading"><h2>Your subjects</h2><a class="text-link" href="#library">View library</a></div><div class="paths">${paths(subjects) || emptyLibrary()}</div>`;
+  main.innerHTML=`<h1>Welcome back!</h1><p class="intro">Your progress · ${progress.correct} correct out of ${progress.answers} answers</p><section class="continue-card"><p class="eyebrow">${icon('sparkles')} Master what you know</p><h2>Your next quest starts here.</h2><p class="topic">Build your library, then put your knowledge into practice.</p><div class="card-footer"><a class="primary" href="#library">Explore knowledge library</a></div></section><section class="stats">${[[subjects.length,'Subjects','book'],[topics,'Topics','network'],[questions,'Questions','check']].map(([value,label,symbol])=>`<div class="stat" style="--accent:var(--purple)"><span data-icon="${symbol}"></span><div class="stat-value">${value}</div><div class="stat-label">${label}</div></div>`).join('')}</section><div class="section-heading"><h2>Your subjects</h2><a class="text-link" href="#library">View library</a></div><div class="paths">${paths(subjects) || emptyLibrary()}</div>`;
 }
 function curriculumEditor(jobId, job){
   const storageKey = `curriculumDraft:${jobId}`;
@@ -168,19 +171,36 @@ function curriculumEditor(jobId, job){
 function subjectView(subject){
   const hasQuestions=subject.topics.some(topic=>topic.subtopics.some(sub=>sub.question_count>0));
   main.innerHTML=`<a class="back-link" href="#library">Back to library</a><div class="subject-title"><button type="button" class="subject-icon-button" id="edit-icon" aria-label="${subject.icon ? 'Edit subject icon' : 'Add subject icon'}" title="${subject.icon ? 'Edit icon' : 'Add icon'}">${subject.icon ? icon(subject.icon) : '<span aria-hidden="true">+</span>'}</button><h1>${escapeHTML(subject.name)}</h1><a class="primary" href="#practice/${subject.id}">Practice this subject</a></div><p class="intro">Your curriculum</p><div class="paths">${subject.topics.map(topic=>`<section class="practice-card"><div class="section-heading"><h2>${escapeHTML(topic.name)}</h2></div><ul class="subtopics">${topic.subtopics.map(sub=>`<li><span>${escapeHTML(sub.name)}</span><span class="stat-label">${sub.question_count} questions</span></li>`).join('')}</ul></section>`).join('') || '<p class="empty">No curriculum has been saved for this subject yet.</p>'}</div><div class="practice-actions">${!hasQuestions && subject.topics.length ? '<button class="secondary" id="generate-subject-questions">Generate questions</button>' : ''}</div><p id="subject-error" role="alert"></p>`;
+  if(!isAdmin){
+    document.querySelector('#edit-icon').remove();
+    document.querySelector('#generate-subject-questions')?.remove();
+    return;
+  }
   document.querySelector('#edit-icon').onclick=()=>editIcon(subject.id,subject.icon);
   const generateButton=document.querySelector('#generate-subject-questions');
   if(generateButton)generateButton.onclick=async event=>{event.target.disabled=true;try{const {job_id}=await api(`/subjects/${subject.id}/generate-questions`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.hash=`#review/${job_id}`;}catch(error){document.querySelector('#subject-error').textContent=error.message;event.target.disabled=false;}};
 }
 function practice(questions){
-  let index=0,score=0;
+  let index=0,score=0,session=null;
   function render(){
-    if(!questions.length){main.innerHTML='<h1>Practice</h1><p class="empty">No supported single-choice questions available yet. Add a subject to generate questions.</p><a class="primary" href="#library">Open knowledge library</a>';return;}
-    if(index===questions.length){main.innerHTML=`<h1>Practice complete!</h1><section class="practice-card"><h2>${score} of ${questions.length} correct</h2><p class="footnote">Results are for this session only and are not saved.</p><button class="primary" id="restart">Practice again</button></section>`;document.querySelector('#restart').onclick=()=>{index=0;score=0;render();};return;}
+    if(!questions.length){main.innerHTML='<h1>Practice</h1><p class="empty">No supported single-choice questions available yet.</p><a class="primary" href="#library">Open knowledge library</a>';return;}
+    if(index===questions.length){main.innerHTML=`<h1>Practice complete!</h1><section class="practice-card"><h2>${score} of ${questions.length} correct</h2><p class="footnote">Results saved to your account.</p><button class="primary" id="restart">Practice again</button></section>`;document.querySelector('#restart').onclick=()=>{index=0;score=0;session=null;render();};return;}
     const q=questions[index];
-    main.innerHTML=`<h1>Practice</h1><p class="intro">${escapeHTML(q.subject_name)} · ${escapeHTML(q.subtopic_name)}</p><section class="practice-card"><div class="practice-top">Question ${index+1} / ${questions.length}</div><h2>${escapeHTML(q.content)}</h2><div class="answers">${q.options.map((option,i)=>`<button class="answer" data-answer="${i}">${escapeHTML(option)}</button>`).join('')}</div><p class="feedback" id="feedback" aria-live="polite"></p><div class="practice-actions"><button class="primary" id="next" hidden>Continue</button></div></section><p class="footnote">Questions loaded from your library. Results are not saved.</p>`;
-    document.querySelectorAll('[data-answer]').forEach(button=>button.onclick=()=>{
+    main.innerHTML=`<h1>Practice</h1><p class="intro">${escapeHTML(q.subject_name)} · ${escapeHTML(q.subtopic_name)}</p><section class="practice-card"><div class="practice-top">Question ${index+1} / ${questions.length}</div><h2>${escapeHTML(q.content)}</h2><div class="answers">${q.options.map((option,i)=>`<button class="answer" data-answer="${i}">${escapeHTML(option)}</button>`).join('')}</div><p class="feedback" id="feedback" aria-live="polite"></p><div class="practice-actions"><button class="primary" id="next" hidden>Continue</button></div></section><p class="footnote">Each answer is saved to your account.</p>`;
+    document.querySelectorAll('[data-answer]').forEach(button=>button.onclick=async()=>{
       const selected=Number(button.dataset.answer);
+      const answers=main.querySelectorAll('[data-answer]');
+      const feedback=main.querySelector('#feedback');
+      answers.forEach(b=>b.disabled=true);
+      try{
+        const result=await postJSON('/answers',{question:q.id,choice:selected,session,last:index===questions.length-1});
+        if(!feedback.isConnected)return;
+        session=result.session;
+      }catch(error){
+        feedback.textContent=error.message;
+        answers.forEach(b=>b.disabled=false);
+        return;
+      }
       if(selected===q.correct_answer)score++;
       document.querySelectorAll('[data-answer]').forEach(b=>{b.disabled=true;if(Number(b.dataset.answer)===q.correct_answer)b.classList.add('correct');});
       if(selected!==q.correct_answer)button.classList.add('wrong');
@@ -199,7 +219,10 @@ async function route(){
   document.title=`${active==='library'?'Knowledge Library':active==='practice'?'Practice':'Overview'} · Recall Quest`;
   main.innerHTML='<p class="empty" role="status">Loading your knowledge…</p>';
   try{
-    if(page==='review'){
+    if(page==='users' && isAdmin){
+      const result=await api('/users');
+      if(version===routeVersion)userList(result.users);
+    }else if(page==='review' && isAdmin){
       const job=await api(`/jobs/${encodeURIComponent(id)}`);
       if(version!==routeVersion)return;
       if(job.status==='curriculum_review') curriculumEditor(id,job);
@@ -214,9 +237,9 @@ async function route(){
       if(version!==routeVersion)return;
       practice(data.questions);
     }else{
-      const [{subjects},{jobs}]=await Promise.all([api('/subjects'),api('/jobs')]);
+      const [{subjects},{jobs},progress]=await Promise.all([api('/subjects'),isAdmin?api('/jobs'):{jobs:[]},api('/progress')]);
       if(version!==routeVersion)return;
-      if(active==='library')library(subjects,jobs);else overview(subjects);
+      if(active==='library')library(subjects,jobs);else overview(subjects,progress);
     }
     paintIcons();
   }catch(error){
@@ -225,11 +248,6 @@ async function route(){
     document.querySelector('#retry').onclick=route;
   }
 }
-window.addEventListener('hashchange',()=>{route();main.focus({preventScroll:true});main.scrollTo(0,0);});
-paintIcons();
-route();
-pollJob();
-
 function jobView(id, job){
   const running=['queued','running'].includes(job.status);
   const setup=job.status==='setup';
@@ -329,4 +347,101 @@ function initializeSidebarToggle(){
     try{localStorage.setItem('sidebarCollapsed',String(collapsed));}catch{/* Navigation remains usable when storage is unavailable. */}
   };
 }
-initializeSidebarToggle();
+
+function postJSON(path,data={}){
+  return api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+}
+
+function userList(users){
+  document.title='Users · Recall Quest';
+  main.innerHTML='<h1>Users</h1><p class="intro">Changing access signs the account out immediately.</p><div class="paths"></div><p role="alert"></p>';
+  for(const user of users){
+    const row=document.createElement('section');
+    row.className='practice-card user-row';
+    row.innerHTML=`<strong>${escapeHTML(user.email)}</strong><span>${user.role} · ${user.disabled?'Disabled':'Active'}</span>`;
+    if(user.id!==account.id){
+      const actions=[
+        [user.role==='admin'?'Make user':'Make admin',{role:user.role==='admin'?'user':'admin'}],
+        [user.disabled?'Enable':'Disable',{disabled:!user.disabled}]
+      ];
+      for(const [label,change] of actions){
+        const button=document.createElement('button');
+        button.className='secondary';
+        button.textContent=label;
+        button.onclick=async()=>{
+          if(!confirm(`${label} — ${user.email}?`))return;
+          button.disabled=true;
+          try{
+            await postJSON('/users',{id:user.id,role:user.role,disabled:user.disabled,...change});
+            await route();
+          }catch(error){
+            row.parentElement?.parentElement.querySelector('[role=alert]').replaceChildren(error.message);
+            button.disabled=false;
+          }
+        };
+        row.append(button);
+      }
+    }
+    main.querySelector('.paths').append(row);
+  }
+}
+
+function signIn({clientId,nonce}){
+  sessionStorage.clear();
+  main.innerHTML=`<section class="practice-card login-card">
+    <span class="brand-icon">${icon('brain')}</span><h1>Sign in to Recall Quest</h1>
+    <p class="intro">Explore the library, practice and track your progress.</p>
+    <div id="google-login"></div><p role="alert"></p>
+    <button class="secondary" hidden>Try again</button></section>`;
+  function fail(message){
+    main.querySelector('[role=alert]').textContent=message;
+    const retry=main.querySelector('.secondary');
+    retry.hidden=false;
+    retry.onclick=()=>location.reload();
+  }
+  if(!clientId)return fail('Google sign-in is not configured. Contact the administrator.');
+  const script=document.createElement('script');
+  script.src='https://accounts.google.com/gsi/client';
+  script.onerror=()=>fail('Google sign-in could not load.');
+  script.onload=()=>{
+    google.accounts.id.initialize({client_id:clientId,nonce,callback:async({credential})=>{
+      try{
+        await postJSON('/login',{credential});
+        const session=await api('/session');
+        if(!session.user)return fail('Sign-in succeeded but the session was lost. Allow cookies for this site and try again.');
+        await openWorkspace(session.user);
+      }catch(error){fail(error.message);}
+    }});
+    google.accounts.id.renderButton(document.querySelector('#google-login'),{theme:'outline',size:'large',shape:'pill'});
+  };
+  document.head.append(script);
+}
+
+async function start(){
+  paintIcons();
+  const session=await api('/session');
+  if(!session.user)return signIn(session);
+  return openWorkspace(session.user);
+}
+
+async function openWorkspace(user){
+  account=user;
+  isAdmin=account.role==='admin';
+  document.body.classList.remove('signed-out');
+  const panel=document.querySelector('.account');
+  panel.innerHTML=`<span>${escapeHTML(account.email)} · ${account.role}</span><button class="secondary">Sign out</button>`;
+  panel.querySelector('button').onclick=async()=>{
+    try{
+      await postJSON('/logout');
+      sessionStorage.clear();
+      history.replaceState(null,"",location.pathname);
+      location.reload();
+    }catch(error){alert(error.message);}
+  };
+  if(isAdmin)document.querySelector('nav').insertAdjacentHTML('beforeend','<a href="#users" data-page="users"><span data-icon="grid"></span>Users</a>');
+  initializeSidebarToggle();
+  window.addEventListener('hashchange',()=>{route();main.focus({preventScroll:true});main.scrollTo(0,0);});
+  await route();
+  if(isAdmin)pollJob();
+}
+start().catch(error=>{main.textContent=error.message;});
